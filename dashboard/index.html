@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Face Lock Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <style>
+        :root {
+            --choc-900: #2C1506;
+            --choc-800: #3D1F0E;
+            --choc-700: #5C3017;
+            --choc-600: #7A4220;
+            --choc-500: #9B5A2E;
+            --choc-400: #B8724A;
+            --choc-200: #DDB99A;
+            --choc-100: #EDD9C8;
+            --choc-50:  #F7EFE7;
+            --white:    #FFFFFF;
+            --off-white:#FAFAF9;
+            --border:   #E8DDD5;
+            --border-dark: #D4C4B8;
+            --text:     #1A0E06;
+            --text-muted: #7A6458;
+            --text-light: #A89080;
+            --green:    #1E7A4A;
+            --green-bg: #EAF5EF;
+            --red:      #9B2020;
+            --red-bg:   #FAEAEA;
+            --amber:    #8B5E00;
+            --amber-bg: #FDF4E0;
+            --blue:     #1A4A8B;
+            --blue-bg:  #EAF0FA;
+            --radius-sm: 6px;
+            --radius:    10px;
+            --radius-lg: 14px;
+            --shadow-sm: 0 1px 3px rgba(44,21,6,0.08);
+            --shadow:    0 4px 16px rgba(44,21,6,0.10);
+            --shadow-lg: 0 8px 32px rgba(44,21,6,0.12);
+            --mono: "JetBrains Mono", ui-monospace, monospace;
+            --sans: "Inter", system-ui, sans-serif;
+        }
+
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: var(--sans);
+            background: var(--off-white);
+            color: var(--text);
+            min-height: 100vh;
+        }
+
+        /* ── Top bar ── */
+        .topbar {
+            background: var(--choc-800);
+            border-bottom: 1px solid var(--choc-700);
+            padding: 0 32px;
+            height: 56px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .brand-icon {
+            width: 28px;
+            height: 28px;
+            background: var(--choc-500);
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .brand-icon svg { width: 16px; height: 16px; fill: #fff; }
+
+        .brand-name {
+            color: #fff;
+            font-size: 0.9rem;
+            font-weight: 600;
+            letter-spacing: 0.01em;
+        }
+
+        .brand-sep {
+            color: var(--choc-500);
+            margin: 0 2px;
+        }
+
+        .brand-sub {
+            color: var(--choc-200);
+            font-size: 0.8rem;
+            font-weight: 400;
+        }
+
+        .status-pill {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 14px;
+            border-radius: 999px;
+            border: 1px solid rgba(255,255,255,0.15);
+            background: rgba(255,255,255,0.06);
+            font-family: var(--mono);
+            font-size: 0.72rem;
+            color: rgba(255,255,255,0.7);
+        }
+
+        .status-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--text-light);
+            flex-shrink: 0;
+        }
+
+        .connected .status-dot  { background: #4ADE80; box-shadow: 0 0 0 3px rgba(74,222,128,0.2); }
+        .connecting .status-dot { background: #FBD261; }
+        .offline .status-dot    { background: #F87171; }
+
+        /* ── Layout ── */
+        .shell {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 28px 24px;
+        }
+
+        .page-header {
+            margin-bottom: 24px;
+        }
+
+        .page-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--choc-800);
+            letter-spacing: -0.02em;
+        }
+
+        .page-subtitle {
+            margin-top: 4px;
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            font-family: var(--mono);
+        }
+
+        .grid-main {
+            display: grid;
+            grid-template-columns: 1fr 340px;
+            gap: 16px;
+        }
+
+        .col-left { display: flex; flex-direction: column; gap: 16px; }
+        .col-right { display: flex; flex-direction: column; gap: 16px; }
+
+        /* ── Card ── */
+        .card {
+            background: var(--white);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-sm);
+        }
+
+        .card-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 16px 20px 0;
+        }
+
+        .card-label {
+            font-size: 0.7rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--text-muted);
+        }
+
+        .card-badge {
+            font-family: var(--mono);
+            font-size: 0.7rem;
+            color: var(--text-light);
+        }
+
+        .card-body { padding: 16px 20px 20px; }
+
+        /* ── Command panel ── */
+        .command-display {
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+
+        .command-value {
+            font-family: var(--mono);
+            font-size: clamp(3.5rem, 12vw, 7rem);
+            font-weight: 700;
+            line-height: 1;
+            letter-spacing: -0.03em;
+            transition: color 0.2s ease;
+        }
+
+        .command-value.LEFT   { color: var(--amber); }
+        .command-value.RIGHT  { color: var(--blue); }
+        .command-value.CENTER { color: var(--green); }
+        .command-value.SCAN   { color: var(--red); }
+        .command-value.IDLE   { color: var(--choc-200); }
+
+        .command-meta {
+            text-align: right;
+            padding-bottom: 8px;
+        }
+
+        .command-meta .msg-count {
+            font-size: 2rem;
+            font-weight: 700;
+            color: var(--choc-700);
+            font-family: var(--mono);
+            line-height: 1;
+        }
+
+        .command-meta .msg-label {
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+        }
+
+        /* ── Servo track ── */
+        .track-wrap { position: relative; margin-bottom: 4px; }
+
+        .track-labels {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.65rem;
+            font-family: var(--mono);
+            color: var(--text-light);
+            margin-bottom: 6px;
+            padding: 0 2px;
+        }
+
+        .track {
+            height: 8px;
+            background: var(--choc-50);
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            position: relative;
+            overflow: visible;
+        }
+
+        .track-fill {
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(90deg, var(--choc-100), var(--choc-200));
+            border-radius: 999px;
+            transition: opacity 0.3s;
+        }
+
+        .track-center {
+            position: absolute;
+            top: -4px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 1px;
+            height: 16px;
+            background: var(--border-dark);
+        }
+
+        .track-knob {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: var(--choc-600);
+            border: 3px solid var(--white);
+            box-shadow: 0 2px 8px rgba(44,21,6,0.25);
+            transform: translate(-50%, -50%);
+            transition: left 0.25s cubic-bezier(0.4,0,0.2,1), background 0.2s ease;
+            z-index: 2;
+        }
+
+        .track-knob.LEFT   { left: 15%; background: var(--amber); }
+        .track-knob.RIGHT  { left: 85%; background: var(--blue); }
+        .track-knob.CENTER { left: 50%; background: var(--green); }
+        .track-knob.IDLE   { left: 50%; background: var(--choc-300, #c4966e); }
+        .track-knob.SCAN   { left: 50%; background: var(--red); animation: sweep 1.4s ease-in-out infinite; }
+
+        @keyframes sweep {
+            0%, 100% { left: 15%; }
+            50%       { left: 85%; }
+        }
+
+        /* ── Metrics grid ── */
+        .metrics {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 10px;
+            margin-top: 20px;
+        }
+
+        .metric {
+            background: var(--choc-50);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 12px 14px;
+        }
+
+        .metric-label {
+            font-size: 0.65rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.07em;
+            color: var(--text-muted);
+            margin-bottom: 8px;
+        }
+
+        .metric-value {
+            font-family: var(--mono);
+            font-size: 1.05rem;
+            font-weight: 500;
+            color: var(--choc-800);
+        }
+
+        /* ── Lock panel ── */
+        .lock-indicator {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 14px 16px;
+            border-radius: var(--radius);
+            margin-bottom: 16px;
+            transition: background 0.2s, border-color 0.2s;
+        }
+
+        .lock-indicator.locked {
+            background: var(--green-bg);
+            border: 1px solid #A7D9BE;
+        }
+
+        .lock-indicator.unlocked {
+            background: var(--choc-50);
+            border: 1px solid var(--border);
+        }
+
+        .lock-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .lock-indicator.locked .lock-icon   { background: var(--green); }
+        .lock-indicator.unlocked .lock-icon { background: var(--choc-200); }
+
+        .lock-icon svg { width: 18px; height: 18px; fill: #fff; }
+
+        .lock-text-state {
+            font-size: 1rem;
+            font-weight: 700;
+            color: var(--choc-800);
+        }
+
+        .lock-indicator.locked .lock-text-state { color: var(--green); }
+
+        .lock-text-target {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            font-family: var(--mono);
+            margin-top: 2px;
+        }
+
+        /* ── Settings ── */
+        .field {
+            margin-bottom: 12px;
+        }
+
+        .field-label {
+            display: block;
+            font-size: 0.68rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.07em;
+            color: var(--text-muted);
+            margin-bottom: 5px;
+        }
+
+        .field input {
+            width: 100%;
+            height: 38px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 0 10px;
+            font-family: var(--mono);
+            font-size: 0.75rem;
+            color: var(--choc-800);
+            background: var(--white);
+            transition: border-color 0.15s;
+        }
+
+        .field input:focus {
+            outline: none;
+            border-color: var(--choc-400);
+            box-shadow: 0 0 0 3px rgba(155,90,46,0.12);
+        }
+
+        .btn {
+            width: 100%;
+            height: 40px;
+            border: none;
+            border-radius: var(--radius-sm);
+            background: var(--choc-700);
+            color: #fff;
+            font-family: var(--sans);
+            font-size: 0.82rem;
+            font-weight: 600;
+            cursor: pointer;
+            letter-spacing: 0.01em;
+            transition: background 0.15s;
+            margin-top: 4px;
+        }
+
+        .btn:hover { background: var(--choc-800); }
+        .btn:active { background: var(--choc-900); }
+
+        /* ── Event log ── */
+        .log {
+            list-style: none;
+            max-height: 300px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .log::-webkit-scrollbar { width: 4px; }
+        .log::-webkit-scrollbar-track { background: transparent; }
+        .log::-webkit-scrollbar-thumb { background: var(--border-dark); border-radius: 4px; }
+
+        .log li {
+            display: grid;
+            grid-template-columns: 64px 1fr;
+            gap: 10px;
+            padding: 8px 10px;
+            background: var(--choc-50);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            font-family: var(--mono);
+            font-size: 0.71rem;
+        }
+
+        .log-time { color: var(--text-light); }
+        .log-text { color: var(--text); }
+
+        /* ── Divider ── */
+        .divider {
+            height: 1px;
+            background: var(--border);
+            margin: 0 20px;
+        }
+
+        /* ── Responsive ── */
+        @media (max-width: 900px) {
+            .grid-main { grid-template-columns: 1fr; }
+            .metrics { grid-template-columns: repeat(3, 1fr); }
+        }
+
+        @media (max-width: 560px) {
+            .topbar { padding: 0 16px; }
+            .shell { padding: 16px; }
+            .metrics { grid-template-columns: repeat(2, 1fr); }
+            .command-value { font-size: 3.5rem; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Top navigation bar -->
+    <nav class="topbar">
+        <div class="brand">
+            <div class="brand-icon">
+                <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/>
+                </svg>
+            </div>
+            <span class="brand-name">Face Lock</span>
+            <span class="brand-sep">/</span>
+            <span class="brand-sub">Servo Dashboard</span>
+        </div>
+        <div id="connectionPill" class="status-pill connecting">
+            <span class="status-dot"></span>
+            <span id="connectionText">Connecting</span>
+        </div>
+    </nav>
+
+    <main class="shell">
+
+        <div class="page-header">
+            <h1 class="page-title">Live Control Monitor</h1>
+            <p class="page-subtitle">vision/team213_ange &nbsp;·&nbsp; MQTT real-time feed</p>
+        </div>
+
+        <div class="grid-main">
+
+            <!-- Left column -->
+            <div class="col-left">
+
+                <!-- Command card -->
+                <div class="card">
+                    <div class="card-head">
+                        <span class="card-label">Servo Command</span>
+                        <span class="card-badge" id="lastSeen">No messages</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="command-display">
+                            <div id="movementValue" class="command-value IDLE">IDLE</div>
+                            <div class="command-meta">
+                                <div class="msg-count" id="messageCount">0</div>
+                                <div class="msg-label">Messages</div>
+                            </div>
+                        </div>
+
+                        <div class="track-wrap">
+                            <div class="track-labels">
+                                <span>Left</span>
+                                <span>Center</span>
+                                <span>Right</span>
+                            </div>
+                            <div class="track">
+                                <div class="track-fill"></div>
+                                <div class="track-center"></div>
+                                <div id="servoKnob" class="track-knob IDLE"></div>
+                            </div>
+                        </div>
+
+                        <div class="metrics">
+                            <div class="metric">
+                                <div class="metric-label">Faces</div>
+                                <div class="metric-value" id="facesValue">0</div>
+                            </div>
+                            <div class="metric">
+                                <div class="metric-label">Error X</div>
+                                <div class="metric-value" id="errorValue">0 px</div>
+                            </div>
+                            <div class="metric">
+                                <div class="metric-label">FPS</div>
+                                <div class="metric-value" id="fpsValue">—</div>
+                            </div>
+                            <div class="metric">
+                                <div class="metric-label">Threshold</div>
+                                <div class="metric-value" id="thresholdValue">—</div>
+                            </div>
+                            <div class="metric">
+                                <div class="metric-label">Confidence</div>
+                                <div class="metric-value" id="confidenceValue">—</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Event log -->
+                <div class="card">
+                    <div class="card-head">
+                        <span class="card-label">Event Stream</span>
+                        <span class="card-badge" id="topicValue">vision/team213_ange/status</span>
+                    </div>
+                    <div class="card-body">
+                        <ul id="eventLog" class="log" role="log"></ul>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Right column -->
+            <div class="col-right">
+
+                <!-- Face lock state -->
+                <div class="card">
+                    <div class="card-head">
+                        <span class="card-label">Face Lock</span>
+                        <span class="card-badge" id="providerValue">—</span>
+                    </div>
+                    <div class="card-body">
+                        <div id="lockIndicator" class="lock-indicator unlocked">
+                            <div class="lock-icon">
+                                <!-- Unlocked icon -->
+                                <svg id="lockIconUnlocked" viewBox="0 0 24 24">
+                                    <path d="M12 1C8.676 1 6 3.676 6 7v1H4v14h16V8h-2V7c0-3.324-2.676-6-6-6zm0 2c2.276 0 4 1.724 4 4v1H8V7c0-2.276 1.724-4 4-4zm0 9a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/>
+                                </svg>
+                                <!-- Locked icon (hidden by default) -->
+                                <svg id="lockIconLocked" viewBox="0 0 24 24" style="display:none">
+                                    <path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/>
+                                </svg>
+                            </div>
+                            <div>
+                                <div id="lockState" class="lock-text-state">Unlocked</div>
+                                <div id="targetName" class="lock-text-target">Target: none</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Connection settings -->
+                <div class="card">
+                    <div class="card-head">
+                        <span class="card-label">Connection</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="field">
+                            <label class="field-label" for="wsUrlInput">MQTT WebSocket URL</label>
+                            <input id="wsUrlInput" type="text" value="ws://157.173.101.159:8000/mqtt">
+                        </div>
+                        <div class="field">
+                            <label class="field-label" for="movementTopicInput">Movement Topic</label>
+                            <input id="movementTopicInput" type="text" value="vision/team213_ange/movement">
+                        </div>
+                        <div class="field">
+                            <label class="field-label" for="statusTopicInput">Status Topic</label>
+                            <input id="statusTopicInput" type="text" value="vision/team213_ange/status">
+                        </div>
+                        <button id="connectButton" class="btn" type="button">Reconnect</button>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const MAX_LOG_ITEMS = 80;
+
+        const els = {
+            pill: document.getElementById("connectionPill"),
+            connectionText: document.getElementById("connectionText"),
+            lastSeen: document.getElementById("lastSeen"),
+            movementValue: document.getElementById("movementValue"),
+            servoKnob: document.getElementById("servoKnob"),
+            messageCount: document.getElementById("messageCount"),
+            facesValue: document.getElementById("facesValue"),
+            errorValue: document.getElementById("errorValue"),
+            fpsValue: document.getElementById("fpsValue"),
+            thresholdValue: document.getElementById("thresholdValue"),
+            confidenceValue: document.getElementById("confidenceValue"),
+            providerValue: document.getElementById("providerValue"),
+            lockState: document.getElementById("lockState"),
+            lockIndicator: document.getElementById("lockIndicator"),
+            lockIconLocked: document.getElementById("lockIconLocked"),
+            lockIconUnlocked: document.getElementById("lockIconUnlocked"),
+            targetName: document.getElementById("targetName"),
+            wsUrlInput: document.getElementById("wsUrlInput"),
+            movementTopicInput: document.getElementById("movementTopicInput"),
+            statusTopicInput: document.getElementById("statusTopicInput"),
+            connectButton: document.getElementById("connectButton"),
+            eventLog: document.getElementById("eventLog"),
+            topicValue: document.getElementById("topicValue"),
+        };
+
+        let client = null;
+        let messageCount = 0;
+        let movementTopic = els.movementTopicInput.value;
+        let statusTopic = els.statusTopicInput.value;
+        let lastStatusSeq = -1;
+        let lastStatusTimestamp = 0;
+        let lastStatusReceivedAt = 0;
+        let renderQueued = false;
+        let latestState = {
+            movement: "IDLE",
+            faces: 0,
+            error_x: 0,
+            fps: null,
+            threshold: null,
+            confidence: null,
+            provider: "-",
+            locked: false,
+            target: null,
+            locked_face_found: false,
+        };
+
+        function setConnectionState(state, text) {
+            els.pill.className = "status-pill " + state;
+            els.connectionText.textContent = text;
+        }
+
+        function connect() {
+            if (!window.mqtt) {
+                setConnectionState("offline", "MQTT.js missing");
+                addLog("system", "MQTT.js failed to load");
+                return;
+            }
+            if (client) { client.end(true); client = null; }
+
+            const wsUrl = els.wsUrlInput.value.trim();
+            movementTopic = els.movementTopicInput.value.trim();
+            statusTopic = els.statusTopicInput.value.trim();
+            els.topicValue.textContent = statusTopic;
+            lastStatusSeq = -1;
+            lastStatusTimestamp = 0;
+            lastStatusReceivedAt = 0;
+
+            setConnectionState("connecting", "Connecting");
+            addLog("system", "connecting " + wsUrl);
+
+            client = mqtt.connect(wsUrl, {
+                clientId: "facelockdash-" + Math.random().toString(16).slice(2),
+                clean: true,
+                keepalive: 30,
+                reconnectPeriod: 3000,
+                connectTimeout: 8000,
+            });
+
+            client.on("connect", () => {
+                setConnectionState("connected", "Live");
+                client.subscribe([movementTopic, statusTopic], { qos: 0 }, (err) => {
+                    addLog("system", err ? "subscribe failed" : "subscribed to topics");
+                });
+            });
+
+            client.on("reconnect", () => setConnectionState("connecting", "Reconnecting"));
+            client.on("close",     () => setConnectionState("offline", "Offline"));
+            client.on("error",     (err) => addLog("error", err.message || "MQTT error"));
+            client.on("message",   handleMqttMessage);
+        }
+
+        function handleMqttMessage(topic, payloadBuffer) {
+            const payload = new TextDecoder().decode(payloadBuffer).trim();
+            messageCount += 1;
+            els.messageCount.textContent = String(messageCount);
+            els.lastSeen.textContent = new Date().toLocaleTimeString();
+
+            if (topic === movementTopic) { handleRawMovement(payload); return; }
+            if (topic === statusTopic) {
+                try { updateStatus(JSON.parse(payload)); }
+                catch { addLog("status", "invalid JSON"); }
+            }
+        }
+
+        function handleRawMovement(payload) {
+            if (Date.now() - lastStatusReceivedAt < 1500) return;
+            const movement = normalizeMovement(payload);
+            if (movement !== latestState.movement) {
+                latestState = { ...latestState, movement };
+                queueRender();
+                addLog("movement", movement);
+            }
+        }
+
+        function updateStatus(status) {
+            const seq = Number(status.seq);
+            const timestamp = Number(status.timestamp || 0);
+            if (Number.isFinite(seq) && seq <= lastStatusSeq) return;
+            if (!Number.isFinite(seq) && timestamp > 0 && timestamp < lastStatusTimestamp) return;
+            if (Number.isFinite(seq)) lastStatusSeq = seq;
+            if (timestamp > 0) lastStatusTimestamp = timestamp;
+            lastStatusReceivedAt = Date.now();
+
+            const prev = latestState.movement;
+            latestState = {
+                ...latestState,
+                movement:         normalizeMovement(status.movement || latestState.movement),
+                faces:            status.faces ?? latestState.faces,
+                error_x:          status.error_x ?? latestState.error_x,
+                fps:              status.fps ?? latestState.fps,
+                threshold:        status.threshold ?? latestState.threshold,
+                confidence:       status.confidence ?? status.target_similarity ?? latestState.confidence,
+                provider:         status.provider || latestState.provider,
+                locked:           Boolean(status.locked),
+                target:           status.target || null,
+                locked_face_found: Boolean(status.locked_face_found),
+            };
+
+            queueRender();
+            if (latestState.movement !== prev || messageCount % 20 === 0) {
+                const found = latestState.locked_face_found ? "found" : "searching";
+                addLog("status", `${latestState.movement}  ·  ${latestState.locked ? latestState.target || "locked" : "unlocked"}  ·  ${found}`);
+            }
+        }
+
+        function queueRender() {
+            if (renderQueued) return;
+            renderQueued = true;
+            requestAnimationFrame(() => { renderQueued = false; renderState(); });
+        }
+
+        function renderState() {
+            const cmd = latestState.movement;
+            els.movementValue.textContent = cmd;
+            els.movementValue.className = "command-value " + cmd;
+            els.servoKnob.className = "track-knob " + cmd;
+
+            els.facesValue.textContent     = String(latestState.faces ?? 0);
+            els.errorValue.textContent     = fmt(latestState.error_x, 1) + " px";
+            els.fpsValue.textContent       = latestState.fps == null ? "—" : fmt(latestState.fps, 1);
+            els.thresholdValue.textContent = latestState.threshold == null ? "—" : fmt(latestState.threshold, 3);
+            els.confidenceValue.textContent = latestState.confidence == null ? "—" : fmt(latestState.confidence, 3);
+            els.providerValue.textContent  = latestState.provider || "—";
+
+            const locked = latestState.locked;
+            els.lockState.textContent = locked ? "Locked" : "Unlocked";
+            els.targetName.textContent = "Target: " + (latestState.target || "none");
+            els.lockIndicator.className = "lock-indicator " + (locked ? "locked" : "unlocked");
+            els.lockIconLocked.style.display   = locked ? "block" : "none";
+            els.lockIconUnlocked.style.display = locked ? "none"  : "block";
+        }
+
+        function normalizeMovement(cmd) {
+            const c = String(cmd || "IDLE").toUpperCase();
+            return ["LEFT","RIGHT","CENTER","SCAN","IDLE"].includes(c) ? c : "IDLE";
+        }
+
+        function addLog(kind, text) {
+            const li = document.createElement("li");
+            li.innerHTML = `<span class="log-time">${new Date().toLocaleTimeString()}</span><span class="log-text">${kind}: ${text}</span>`;
+            els.eventLog.prepend(li);
+            while (els.eventLog.children.length > MAX_LOG_ITEMS) els.eventLog.removeChild(els.eventLog.lastChild);
+        }
+
+        function fmt(value, digits) {
+            const n = Number(value);
+            return Number.isFinite(n) ? n.toFixed(digits) : "0";
+        }
+
+        els.connectButton.addEventListener("click", connect);
+        connect();
+    </script>
+</body>
+</html>
